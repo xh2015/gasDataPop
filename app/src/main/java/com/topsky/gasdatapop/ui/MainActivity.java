@@ -34,7 +34,9 @@ import com.topsky.gasdatapop.mqtt.MQTTManager;
 import com.topsky.gasdatapop.utils.HexUtils;
 import com.topsky.gasdatapop.utils.ProtocolParser;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import androidx.annotation.Nullable;
 
@@ -58,7 +60,16 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         checkPermission();
         //initView();
         //initMqtt();
-        initTcpClient();
+        //initTcpClient();
+
+        removeCallbacks(testRunnable);
+        postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                changeDeviceStatus(true);
+            }
+        }, 1000);
+        postDelayed(testRunnable, 1000);
     }
 
     @Override
@@ -176,6 +187,30 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         }
     };
 
+    private Random random = new Random();
+    private List<GasInfo> gasBeanList = new ArrayList<>();
+
+    private final Runnable testRunnable = new Runnable() {
+        @Override
+        public void run() {
+            //EX O2 NH3 CO NO2 SO2 H2S H2
+            gasBeanList.clear();
+            gasBeanList.add(GasInfo.fromRawValue(1001, 0));
+            int intValue = random.nextInt(10);
+            int o2 = 209 + (intValue < 5 ? -2 : intValue > 8 ? -1 : 0);
+            gasBeanList.add(GasInfo.fromRawValue(2, o2));
+            gasBeanList.add(GasInfo.fromRawValue(16, 0));
+            gasBeanList.add(GasInfo.fromRawValue(3, 0));
+            gasBeanList.add(GasInfo.fromRawValue(14, 0));
+            gasBeanList.add(GasInfo.fromRawValue(13, 0));
+            gasBeanList.add(GasInfo.fromRawValue(4, 0));
+            gasBeanList.add(GasInfo.fromRawValue(9, 0));
+
+            updatePopupDeviceInfo(gasBeanList);
+            postDelayed(this, 1000);
+        }
+    };
+
     private void initTcpClient() {
         removeCallbacks(cmdRunnable);
         postDelayed(cmdRunnable, 1000);
@@ -249,30 +284,16 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             if (gasInfo == null) {
                 continue;
             }
-            //只需要温度、湿度、CO2、CO、H2S、CH4、CL2、NH3、O2、H2
-            if (gasInfo.getType() == 1//甲烷
-                    || gasInfo.getType() == 2//氧气
-                    || gasInfo.getType() == 3//一氧化碳
-                    || gasInfo.getType() == 4//硫化氢
-                    || gasInfo.getType() == 5//二氧化碳
-                    || gasInfo.getType() == 7//温度
-                    || gasInfo.getType() == 8//湿度
-                    || gasInfo.getType() == 16//氨气
-                    || gasInfo.getType() == 17//氯气
-                    || gasInfo.getType() == 28//氢气
-                    || gasInfo.getType() == 9//氢气
-            ) {
-                // 检查是否超过预警值
-                boolean isWarn = gasInfo.isWarn();
-                // 构建设备信息文本，根据预警状态设置颜色
-                String deviceText = "• " + gasInfo.getName() + " " + gasInfo.getDisplayValue() + " " + gasInfo.getUnit();
-                if (isWarn) {
-                    // 预警数据显示红色
-                    deviceInfo.append("<font color='#FF0000'>").append(deviceText).append("</font><br>");
-                } else {
-                    // 正常数据显示白色
-                    deviceInfo.append("<font color='#FFFFFF'>").append(deviceText).append("</font><br>");
-                }
+            // 检查是否超过预警值
+            boolean isWarn = gasInfo.isWarn();
+            // 构建设备信息文本，根据预警状态设置颜色
+            String deviceText = "• " + gasInfo.getName() + " " + gasInfo.getDisplayValue() + " " + gasInfo.getUnit();
+            if (isWarn) {
+                // 预警数据显示红色
+                deviceInfo.append("<font color='#FF0000'>").append(deviceText).append("</font><br>");
+            } else {
+                // 正常数据显示白色
+                deviceInfo.append("<font color='#FFFFFF'>").append(deviceText).append("</font><br>");
             }
         }
 

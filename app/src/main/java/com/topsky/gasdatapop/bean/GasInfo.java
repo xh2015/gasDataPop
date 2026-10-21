@@ -82,6 +82,13 @@ public class GasInfo {
                 info.setValue(rawValue * 0.01f);
                 info.decimalPlaces = 2;
                 break;
+            case 1001:
+                info.setName("可燃气体");
+                info.setEnName("EX");
+                info.setUnit("LEL");
+                info.setValue(rawValue);
+                info.decimalPlaces = 0;
+                break;
             case 2:
                 info.setName("氧气");
                 info.setEnName("O2");
