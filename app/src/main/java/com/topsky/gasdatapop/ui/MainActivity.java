@@ -280,7 +280,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             return result;
         }
         result.add(createDeviceData("距离", "mm", registers[0], 0));
-        result.add(createDeviceData("物位", "mm", registers[1], 0));
+        //result.add(createDeviceData("物位", "mm", registers[1], 0));
         //result.add(createDeviceData("温度", "℃", registers[2] / 100.0f, 2));
         return result;
     }
@@ -290,7 +290,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         if (registers == null || registers.length < 4) {
             return result;
         }
-        result.add(createDeviceData("水深", "m", registers[0] / 1000.0f, 3));
+        //result.add(createDeviceData("水深", "m", registers[0] / 1000.0f, 3));
         result.add(createDeviceData("水温", "℃", registers[1] / 10.0f, 1));
         //result.add(createDeviceData("供电电压", "V", registers[2] / 1000.0f, 3));
         result.add(createDeviceData("瞬时流速", "m/s", registers[3] / 1000.0f, 3));
