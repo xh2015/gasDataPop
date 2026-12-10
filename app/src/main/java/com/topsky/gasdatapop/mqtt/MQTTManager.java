@@ -5,7 +5,7 @@ import android.content.Context;
 import com.blankj.utilcode.util.LogUtils;
 import com.blankj.utilcode.util.SPUtils;
 import com.topsky.gasdatapop.DataPopApp;
-import com.topsky.gasdatapop.bean.GasInfo;
+import com.topsky.gasdatapop.bean.DeviceData;
 import com.topsky.gasdatapop.constant.DefaultConstant;
 import com.topsky.gasdatapop.constant.SpConstant;
 
@@ -278,16 +278,16 @@ public class MQTTManager {
     }
 
     // 发布设备数据
-    public void publishDeviceData(String deviceCode, List<GasInfo> gasBeanList) {
+    public void publishDeviceData(String deviceCode, List<DeviceData> deviceDataList) {
         try {
             JSONArray dataArr = new JSONArray();
-            for (GasInfo gasInfo : gasBeanList) {
-                if (gasInfo == null) {
+            for (DeviceData data : deviceDataList) {
+                if (data == null) {
                     continue;
                 }
                 JSONObject item = new JSONObject();
-                item.put(gasInfo.getEnName(), String.valueOf(gasInfo.getValue()));
-                item.put("unit", gasInfo.getUnit());
+                item.put(data.getName(), String.valueOf(data.getValue()));
+                item.put("unit", data.getUnit());
                 dataArr.put(item);
             }
             JSONObject root = new JSONObject();
@@ -300,15 +300,15 @@ public class MQTTManager {
     }
 
     // 发布汇总数据
-    public void push2Cloud(List<GasInfo> gasBeanList) {
-        if (gasBeanList == null || gasBeanList.isEmpty()) {
+    public void push2Cloud(List<DeviceData> deviceDataList) {
+        if (deviceDataList == null || deviceDataList.isEmpty()) {
             return;
         }
         if (!(mqttEnable && isConnected && mqttClient != null)) {
             return;
         }
 
-        publishDeviceData(deviceCode, gasBeanList);
+        publishDeviceData(deviceCode, deviceDataList);
     }
 
     // 释放MQTT资源

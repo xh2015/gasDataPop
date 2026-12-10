@@ -18,25 +18,19 @@ import com.hjq.window.EasyWindow;
 import com.hjq.window.EasyWindowManager;
 import com.hjq.window.OnWindowViewClickListener;
 import com.hjq.window.draggable.MovingWindowDraggableRule;
-import com.skydroid.rcsdk.PipelineManager;
-import com.skydroid.rcsdk.RCSDKManager;
-import com.skydroid.rcsdk.SDKManagerCallBack;
-import com.skydroid.rcsdk.comm.CommListener;
-import com.skydroid.rcsdk.common.error.SkyException;
-import com.skydroid.rcsdk.common.pipeline.Pipeline;
 import com.topsky.gasdatapop.R;
 import com.topsky.gasdatapop.base.BaseActivity;
-import com.topsky.gasdatapop.bean.GasInfo;
+import com.topsky.gasdatapop.bean.DeviceData;
 import com.topsky.gasdatapop.constant.DefaultConstant;
 import com.topsky.gasdatapop.constant.SpConstant;
 import com.topsky.gasdatapop.databinding.ActivityMainBinding;
 import com.topsky.gasdatapop.mqtt.MQTTManager;
-import com.topsky.gasdatapop.utils.HexUtils;
-import com.topsky.gasdatapop.utils.ProtocolParser;
+import com.topsky.gasdatapop.service.tcp.TcpClient;
+import com.topsky.gasdatapop.service.tcp.TcpListener;
+import com.topsky.gasdatapop.utils.ModbusRtuParser;
 
+import java.util.ArrayList;
 import java.util.List;
-
-import androidx.annotation.Nullable;
 
 public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener {
     private static final String TAG = "MainActivity";
@@ -156,130 +150,180 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     }
 
     //region 遥控器通信
-    private Pipeline pipeline;
-    private boolean isDeviceOnline = false;
-    private final ProtocolParser protocolParser = new ProtocolParser(new ProtocolParser.OnFrameParsedListener() {
-        @Override
-        public void onRealtimeData(int address, List<GasInfo> gasInfoList) {
-            updatePopupDeviceInfo(gasInfoList);
-        }
+    private TcpClient tcpClientLL01;
+    private TcpClient tcpClientM80;
+    private static final String TCP_HOST_LL01 = "192.168.144.200";
+    private static final String TCP_HOST_M80 = "192.168.144.150";
+    private static final int TCP_PORT = 8080;
+
+    private boolean isDeviceOnlineLL01Online = false;
+    private boolean isDeviceOnlineM80Online = false;
+
+    private final List<DeviceData> m80DataList = new ArrayList<>();
+    private final List<DeviceData> ll01DataList = new ArrayList<>();
+
+    private final ModbusRtuParser modbusParserM80 = new ModbusRtuParser((slaveAddress, registers) -> {
+        m80DataList.clear();
+        m80DataList.addAll(buildM80Data(registers));
+        refreshPopupDeviceInfo();
     });
 
-    private final byte[] cmdRealtime = ProtocolParser.buildReadRealtimeCmd(DefaultConstant.slaveAddress);
-    private final Runnable cmdRunnable = new Runnable() {
+    private final ModbusRtuParser modbusParserLL01 = new ModbusRtuParser((slaveAddress, registers) -> {
+        ll01DataList.clear();
+        ll01DataList.addAll(buildLL01Data(registers));
+        refreshPopupDeviceInfo();
+    });
+
+    private final byte[] cmdM80 = ModbusRtuParser.buildReadHoldingCmd(DefaultConstant.slaveAddress, 0x0000, 3);
+    private final byte[] cmdLL01 = ModbusRtuParser.buildReadHoldingCmd(DefaultConstant.slaveAddress, 0x07D0, 4);
+
+    private final Runnable cmdM80Runnable = new Runnable() {
         @Override
         public void run() {
-            if (pipeline != null) {
-                pipeline.writeData(cmdRealtime);
+            if (tcpClientM80 != null) {
+                tcpClientM80.send(cmdM80);
+            }
+            postDelayed(this, 1000);
+        }
+    };
+
+    private final Runnable cmdLL01Runnable = new Runnable() {
+        @Override
+        public void run() {
+            if (tcpClientLL01 != null) {
+                tcpClientLL01.send(cmdLL01);
             }
             postDelayed(this, 1000);
         }
     };
 
     private void initTcpClient() {
-        removeCallbacks(cmdRunnable);
-        postDelayed(cmdRunnable, 1000);
-        RCSDKManager.INSTANCE.initSDK(this, new SDKManagerCallBack() {
+        removeCallbacks(cmdM80Runnable);
+        removeCallbacks(cmdLL01Runnable);
+        postDelayed(cmdM80Runnable, 1000);
+        postDelayed(cmdLL01Runnable, 1000);
+
+        tcpClientM80 = new TcpClient(TCP_HOST_M80, TCP_PORT);
+        tcpClientM80.setListener(new TcpListener() {
             @Override
-            public void onRcConnected() {
-                LogUtils.d(TAG, "onRcConnected");
-                createPipeline();
+            public void onConnected() {
+                isDeviceOnlineM80Online = true;
+                changeDeviceStatus(isDeviceOnlineLL01Online);
             }
 
             @Override
-            public void onRcConnectFail(@Nullable SkyException e) {
-                LogUtils.e(TAG, "onRcConnectFail:" + (e == null ? "" : e.getMessage()));
+            public void onDisconnected() {
+                isDeviceOnlineM80Online = false;
+                changeDeviceStatus(false);
+                modbusParserM80.reset();
             }
 
             @Override
-            public void onRcDisconnect() {
-                LogUtils.d(TAG, "onRcDisconnect");
+            public void onReceived(byte[] data) {
+                if (!isDeviceOnlineM80Online) {
+                    isDeviceOnlineM80Online = true;
+                    changeDeviceStatus(isDeviceOnlineLL01Online);
+                }
+                modbusParserM80.feed(data);
+            }
+
+            @Override
+            public void onError(Exception e) {
+
             }
         });
-        RCSDKManager.INSTANCE.setMainThreadCallBack(true);
-        RCSDKManager.INSTANCE.connectToRC();
-    }
+        tcpClientM80.connect();
 
-    private void createPipeline() {
-        pipeline = PipelineManager.INSTANCE.createTCPPipeline("192.168.144.159", 8899, true, true);
-        if (pipeline != null) {
-            pipeline.setOnCommListener(new CommListener() {
-                @Override
-                public void onConnectSuccess() {
-                    LogUtils.d(TAG, "onConnectSuccess");
-                }
+        tcpClientLL01 = new TcpClient(TCP_HOST_LL01, TCP_PORT);
+        tcpClientLL01.setListener(new TcpListener() {
+            @Override
+            public void onConnected() {
+                isDeviceOnlineLL01Online = true;
+                changeDeviceStatus(isDeviceOnlineM80Online);
+            }
 
-                @Override
-                public void onConnectFail(SkyException e) {
-                    LogUtils.e(TAG, "onConnectFail:" + (e == null ? "" : e.getMessage()));
-                    isDeviceOnline = false;
-                    changeDeviceStatus(false);
-                }
+            @Override
+            public void onDisconnected() {
+                isDeviceOnlineLL01Online = false;
+                changeDeviceStatus(false);
+                modbusParserLL01.reset();
+            }
 
-                @Override
-                public void onDisconnect() {
-                    LogUtils.d(TAG, "onDisconnect");
-                    isDeviceOnline = false;
-                    changeDeviceStatus(false);
-                    protocolParser.reset();
+            @Override
+            public void onReceived(byte[] data) {
+                if (!isDeviceOnlineLL01Online) {
+                    isDeviceOnlineLL01Online = true;
+                    changeDeviceStatus(isDeviceOnlineM80Online);
                 }
+                modbusParserLL01.feed(data);
+            }
 
-                @Override
-                public void onReadData(byte[] bytes) {
-                    LogUtils.d(TAG, "接收到的数据:" + HexUtils.bytesToHex(bytes));
-                    if (!isDeviceOnline) {
-                        isDeviceOnline = true;
-                        changeDeviceStatus(true);
-                    }
-                    protocolParser.feed(bytes);
-                }
-            });
-            PipelineManager.INSTANCE.connectPipeline(pipeline);
-        }
+            @Override
+            public void onError(Exception e) {
+            }
+        });
+        tcpClientLL01.connect();
     }
     //endregion
 
     //region 更新弹窗数据
-    private void updatePopupDeviceInfo(List<GasInfo> gasBeanList) {
-        if (gasBeanList == null || gasBeanList.isEmpty()) {
+    private void refreshPopupDeviceInfo() {
+        List<DeviceData> combined = new ArrayList<>(m80DataList.size() + ll01DataList.size());
+        combined.addAll(m80DataList);
+        combined.addAll(ll01DataList);
+        updatePopupDeviceInfo(combined);
+    }
+
+    private List<DeviceData> buildM80Data(int[] registers) {
+        List<DeviceData> result = new ArrayList<>();
+        if (registers == null || registers.length < 3) {
+            return result;
+        }
+        result.add(createDeviceData("距离", "mm", registers[0], 0));
+        result.add(createDeviceData("物位", "mm", registers[1], 0));
+        //result.add(createDeviceData("温度", "℃", registers[2] / 100.0f, 2));
+        return result;
+    }
+
+    private List<DeviceData> buildLL01Data(int[] registers) {
+        List<DeviceData> result = new ArrayList<>();
+        if (registers == null || registers.length < 4) {
+            return result;
+        }
+        result.add(createDeviceData("水深", "m", registers[0] / 1000.0f, 3));
+        result.add(createDeviceData("水温", "℃", registers[1] / 10.0f, 1));
+        //result.add(createDeviceData("供电电压", "V", registers[2] / 1000.0f, 3));
+        result.add(createDeviceData("瞬时流速", "m/s", registers[3] / 1000.0f, 3));
+        return result;
+    }
+
+    private DeviceData createDeviceData(String name, String unit, float value, int decimalPlaces) {
+        DeviceData data = new DeviceData();
+        data.setName(name);
+        data.setUnit(unit);
+        data.setValue(value);
+        data.setDecimalPlaces(decimalPlaces);
+        return data;
+    }
+
+    private void updatePopupDeviceInfo(List<DeviceData> deviceDataList) {
+        if (deviceDataList == null || deviceDataList.isEmpty()) {
             return;
         }
         StringBuilder deviceInfo = new StringBuilder();
-        for (GasInfo gasInfo : gasBeanList) {
-            if (gasInfo == null) {
+        for (DeviceData data : deviceDataList) {
+            if (data == null) {
                 continue;
             }
-            //只需要温度、湿度、CO2、CO、H2S、CH4、CL2、NH3、O2、H2
-            if (gasInfo.getType() == 1//甲烷
-                    || gasInfo.getType() == 2//氧气
-                    || gasInfo.getType() == 3//一氧化碳
-                    || gasInfo.getType() == 4//硫化氢
-                    || gasInfo.getType() == 5//二氧化碳
-                    || gasInfo.getType() == 7//温度
-                    || gasInfo.getType() == 8//湿度
-                    || gasInfo.getType() == 16//氨气
-                    || gasInfo.getType() == 17//氯气
-                    || gasInfo.getType() == 28//氢气
-                    || gasInfo.getType() == 9//氢气
-            ) {
-                // 检查是否超过预警值
-                boolean isWarn = gasInfo.isWarn();
-                // 构建设备信息文本，根据预警状态设置颜色
-                String deviceText = "• " + gasInfo.getName() + " " + gasInfo.getDisplayValue() + " " + gasInfo.getUnit();
-                if (isWarn) {
-                    // 预警数据显示红色
-                    deviceInfo.append("<font color='#FF0000'>").append(deviceText).append("</font><br>");
-                } else {
-                    // 正常数据显示白色
-                    deviceInfo.append("<font color='#FFFFFF'>").append(deviceText).append("</font><br>");
-                }
-            }
+            deviceInfo.append(data.getName())
+                    .append(" ")
+                    .append(data.getDisplayValue())
+                    .append(" ")
+                    .append(data.getUnit())
+                    .append("\n");
         }
-
-        // 使用HTML格式设置文本
-        String htmlText = deviceInfo.toString();
         if (easyWindowGAS != null) {
-            easyWindowGAS.setTextByTextView(R.id.tvDeviceInfo, android.text.Html.fromHtml(htmlText, android.text.Html.FROM_HTML_MODE_LEGACY));
+            easyWindowGAS.setTextByTextView(R.id.tvDeviceInfo, deviceInfo.toString());
         }
     }
 
@@ -288,7 +332,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             easyWindowGAS.setTextByTextView(R.id.tvDeviceTitle, getString(online ? R.string.device_online : R.string.device_offline));
         }
     }
-//endregion
+    //endregion
 
     /*//region MQTT 云平台
     private void initMqtt() {
@@ -297,54 +341,54 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         Runnable test = new Runnable() {
             @Override
             public void run() {
-                List<GasInfo> gasBeanList = new ArrayList<>();
-                GasInfo gasInfo = new GasInfo();
-                gasInfo.setName("CO");
-                gasInfo.setUnit("ppm");
-                gasInfo.setValue(random.nextInt(100));
-                gasInfo.setEnName("CO");
-                gasBeanList.add(gasInfo);
+                List<DeviceData> deviceDataList = new ArrayList<>();
+                DeviceData data = new DeviceData();
+                data.setName("CO");
+                data.setUnit("ppm");
+                data.setValue(random.nextInt(100));
+                deviceDataList.add(data);
 
-                gasInfo = new GasInfo();
-                gasInfo.setName("O2");
-                gasInfo.setUnit("%");
-                gasInfo.setValue(random.nextInt(30));
-                gasInfo.setEnName("O2");
-                gasBeanList.add(gasInfo);
+                data = new DeviceData();
+                data.setName("O2");
+                data.setUnit("%");
+                data.setValue(random.nextInt(30));
+                deviceDataList.add(data);
 
-                gasInfo = new GasInfo();
-                gasInfo.setName("CH4");
-                gasInfo.setUnit("ppm");
-                gasInfo.setValue(random.nextInt(100) / 10.0f);
-                gasInfo.setEnName("CH4");
-                gasBeanList.add(gasInfo);
+                data = new DeviceData();
+                data.setName("CH4");
+                data.setUnit("ppm");
+                data.setValue(random.nextInt(100) / 10.0f);
+                deviceDataList.add(data);
 
-                push2Cloud(gasBeanList);
-                updatePopupDeviceInfo(gasBeanList);
+                push2Cloud(deviceDataList);
+                updatePopupDeviceInfo(deviceDataList);
                 postDelayed(this, 2000);
             }
         };
         post(test);
     }
 
-    private void push2Cloud(List<GasInfo> gasBeanList) {
-        MQTTManager.getInstance().push2Cloud(gasBeanList);
+    private void push2Cloud(List<DeviceData> deviceDataList) {
+        MQTTManager.getInstance().push2Cloud(deviceDataList);
     }
     //endregion*/
 
     //region生命周期
     @Override
     protected void onDestroy() {
-        removeCallbacks(cmdRunnable);
-        RCSDKManager.INSTANCE.disconnectRC();
+        removeCallbacks(cmdM80Runnable);
+        removeCallbacks(cmdLL01Runnable);
         //断开通讯管道
-        if (pipeline != null) {
-            PipelineManager.INSTANCE.disconnectPipeline(pipeline);
+        if (tcpClientLL01 != null) {
+            tcpClientLL01.release();
+        }
+        if (tcpClientM80 != null) {
+            tcpClientM80.release();
         }
         EasyWindowManager.cancelAllWindow();
         //MQTTManager.getInstance().release();
         super.onDestroy();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
-//endregion
+    //endregion
 }
