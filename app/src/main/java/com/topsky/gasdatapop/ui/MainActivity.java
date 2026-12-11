@@ -1,9 +1,13 @@
 package com.topsky.gasdatapop.ui;
 
 import android.content.Intent;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -135,7 +139,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         easyWindowGAS = EasyWindow.with(this.getApplication())
                 .setContentView(R.layout.pop_gas_data)
                 .setWindowTag("gas")
-                //.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+                .setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
                 // 设置成可拖拽的
                 .setWindowDraggableRule(new MovingWindowDraggableRule())
                 .setWindowLocationPercent(0.68f, 0.1f)
@@ -147,6 +151,96 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     easyWindow.setVisibilityByView(R.id.nested_scroll_view, View.VISIBLE);
                 });
         easyWindowGAS.show();
+        initRiverParams();
+    }
+
+    private void initRiverParams() {
+        EditText etRiverWidth = (EditText) easyWindowGAS.findViewById(R.id.et_river_width);
+        EditText etRiverCoefficient = (EditText) easyWindowGAS.findViewById(R.id.et_river_coefficient);
+        if (etRiverWidth == null || etRiverCoefficient == null) {
+            return;
+        }
+
+        riverWidth = SPUtils.getInstance().getInt(SpConstant.RIVER_WIDTH, 0);
+        riverCoefficient = SPUtils.getInstance().getFloat(SpConstant.RIVER_COEFFICIENT, DefaultConstant.defaultRiverCoefficient);
+
+        if (riverWidth > 0) {
+            etRiverWidth.setText(String.valueOf(riverWidth));
+            etRiverWidth.setSelection(etRiverWidth.getText().length());
+        }
+        etRiverCoefficient.setText(formatCoefficient(riverCoefficient));
+        etRiverCoefficient.setSelection(etRiverCoefficient.getText().length());
+
+        etRiverWidth.addTextChangedListener(new SimpleTextWatcher() {
+            @Override
+            public void afterTextChanged(Editable s) {
+                riverWidth = parseRiverWidth(s == null ? null : s.toString());
+                onRiverParamsChanged();
+            }
+        });
+
+        etRiverCoefficient.addTextChangedListener(new SimpleTextWatcher() {
+            @Override
+            public void afterTextChanged(Editable s) {
+                riverCoefficient = parseRiverCoefficient(s == null ? null : s.toString());
+                onRiverParamsChanged();
+            }
+        });
+    }
+
+    private void onRiverParamsChanged() {
+        SPUtils.getInstance().put(SpConstant.RIVER_WIDTH, riverWidth);
+        SPUtils.getInstance().put(SpConstant.RIVER_COEFFICIENT, riverCoefficient);
+        refreshM80Data();
+        refreshLL01Data();
+        refreshPopupDeviceInfo();
+    }
+
+    private int parseRiverWidth(String text) {
+        if (TextUtils.isEmpty(text)) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private float parseRiverCoefficient(String text) {
+        if (TextUtils.isEmpty(text)) {
+            return DefaultConstant.defaultRiverCoefficient;
+        }
+        try {
+            float value = Float.parseFloat(text.trim());
+            if (value <= 0) {
+                return DefaultConstant.defaultRiverCoefficient;
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            return DefaultConstant.defaultRiverCoefficient;
+        }
+    }
+
+    private String formatCoefficient(float coefficient) {
+        return String.valueOf(coefficient);
+    }
+
+    private static class SimpleTextWatcher implements TextWatcher {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+
+        }
     }
 
     //region 遥控器通信
@@ -165,6 +259,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private final ModbusRtuParser modbusParserM80 = new ModbusRtuParser((slaveAddress, registers) -> {
         m80DataList.clear();
         m80DataList.addAll(buildM80Data(registers));
+        refreshLL01Data();
         refreshPopupDeviceInfo();
     });
 
@@ -267,6 +362,32 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     //endregion
 
     //region 更新弹窗数据
+    private static final int DEVICE_HEIGHT_MM = 50;
+
+    private float waterDepth;
+    private float waterTemp;
+    private float instantSpeed;
+    private boolean hasM80Data;
+    private boolean hasLL01Data;
+    private int riverWidth;
+    private float riverCoefficient = DefaultConstant.defaultRiverCoefficient;
+
+    private void refreshM80Data() {
+        if (!hasM80Data) {
+            return;
+        }
+        m80DataList.clear();
+        m80DataList.addAll(buildM80Data());
+    }
+
+    private void refreshLL01Data() {
+        if (!hasLL01Data) {
+            return;
+        }
+        ll01DataList.clear();
+        ll01DataList.addAll(buildLL01Data());
+    }
+
     private void refreshPopupDeviceInfo() {
         List<DeviceData> combined = new ArrayList<>(m80DataList.size() + ll01DataList.size());
         combined.addAll(m80DataList);
@@ -275,26 +396,55 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     }
 
     private List<DeviceData> buildM80Data(int[] registers) {
-        List<DeviceData> result = new ArrayList<>();
         if (registers == null || registers.length < 3) {
-            return result;
+            return new ArrayList<>();
         }
-        result.add(createDeviceData("距离", "mm", registers[0], 0));
-        //result.add(createDeviceData("物位", "mm", registers[1], 0));
-        //result.add(createDeviceData("温度", "℃", registers[2] / 100.0f, 2));
+        int realMm = registers[0] - DEVICE_HEIGHT_MM;
+        if (realMm < 0) {
+            realMm = 0;
+        }
+        waterDepth = realMm / 1000.0f;
+        hasM80Data = true;
+        return buildM80Data();
+    }
+
+    private List<DeviceData> buildM80Data() {
+        List<DeviceData> result = new ArrayList<>();
+        result.add(createDeviceData("水深", "m", waterDepth, 3));
+        result.add(createDeviceData("截面面积", "m²", calculateSectionArea(), 3));
         return result;
     }
 
-    private List<DeviceData> buildLL01Data(int[] registers) {
-        List<DeviceData> result = new ArrayList<>();
-        if (registers == null || registers.length < 4) {
-            return result;
+    private float calculateSectionArea() {
+        if (riverWidth <= 0 || riverCoefficient <= 0) {
+            return 0f;
         }
-        //result.add(createDeviceData("水深", "m", registers[0] / 1000.0f, 3));
-        result.add(createDeviceData("水温", "℃", registers[1] / 10.0f, 1));
-        //result.add(createDeviceData("供电电压", "V", registers[2] / 1000.0f, 3));
-        result.add(createDeviceData("瞬时流速", "m/s", registers[3] / 1000.0f, 3));
+        return waterDepth * riverWidth * riverCoefficient;
+    }
+
+    private List<DeviceData> buildLL01Data(int[] registers) {
+        if (registers == null || registers.length < 4) {
+            return new ArrayList<>();
+        }
+        waterTemp = registers[1] / 10.0f;
+        instantSpeed = registers[3] / 1000.0f;
+        hasLL01Data = true;
+        return buildLL01Data();
+    }
+
+    private List<DeviceData> buildLL01Data() {
+        List<DeviceData> result = new ArrayList<>();
+        result.add(createDeviceData("水温", "℃", waterTemp, 1));
+        result.add(createDeviceData("流速", "m/s", instantSpeed, 3));
+        result.add(createDeviceData("流量", "m³/s", calculateFlow(), 3));
         return result;
+    }
+
+    private float calculateFlow() {
+        if (riverWidth <= 0 || riverCoefficient <= 0) {
+            return -1f;
+        }
+        return instantSpeed * waterDepth * riverWidth * riverCoefficient;
     }
 
     private DeviceData createDeviceData(String name, String unit, float value, int decimalPlaces) {

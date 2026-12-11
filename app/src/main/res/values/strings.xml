@@ -9,4 +9,11 @@
     <string name="ty_device_code_enable">启用</string>
     <string name="ty_save">保存</string>
     <string name="ty_save_success">保存成功</string>
+
+    <string name="ty_river_params">河道参数</string>
+    <string name="ty_river_width">河道宽度</string>
+    <string name="ty_river_width_hint">0</string>
+    <string name="ty_river_width_unit">m</string>
+    <string name="ty_river_coefficient">修正系数</string>
+    <string name="ty_river_coefficient_hint">0.85</string>
 </resources>
