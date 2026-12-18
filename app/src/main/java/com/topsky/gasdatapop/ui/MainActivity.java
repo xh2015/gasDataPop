@@ -12,9 +12,11 @@ import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -214,6 +216,29 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                 onRiverParamsChanged();
             }
         });
+
+        View root = findViewById(R.id.main);
+        if (root != null) {
+            root.setFocusableInTouchMode(true);
+        }
+        etRiverWidth.setOnEditorActionListener(this::onRiverParamEditorAction);
+        etRiverCoefficient.setOnEditorActionListener(this::onRiverParamEditorAction);
+    }
+
+    private boolean onRiverParamEditorAction(TextView v, int actionId, KeyEvent event) {
+        boolean done = actionId == EditorInfo.IME_ACTION_DONE
+                || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getKeyCode() == KeyEvent.KEYCODE_ENTER);
+        if (!done) {
+            return false;
+        }
+        v.clearFocus();
+        View root = findViewById(R.id.main);
+        if (root != null) {
+            root.requestFocus();
+        }
+        KeyboardUtils.hideSoftInput(this);
+        return true;
     }
 
     private void onRiverParamsChanged() {
