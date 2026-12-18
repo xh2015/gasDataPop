@@ -118,13 +118,6 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:text="@string/ty_chart_recent"
-                android:textColor="@color/chart_hint_text"
-                android:textSize="10sp" />
         </LinearLayout>
 
         <com.github.mikephil.charting.charts.LineChart
@@ -172,13 +165,6 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:text="@string/ty_chart_recent"
-                android:textColor="@color/chart_hint_text"
-                android:textSize="10sp" />
         </LinearLayout>
 
         <com.github.mikephil.charting.charts.LineChart

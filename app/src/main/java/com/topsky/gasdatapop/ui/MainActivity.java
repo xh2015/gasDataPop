@@ -13,9 +13,7 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -27,14 +25,13 @@ import com.blankj.utilcode.util.KeyboardUtils;
 import com.blankj.utilcode.util.LogUtils;
 import com.blankj.utilcode.util.SPUtils;
 import com.github.mikephil.charting.charts.LineChart;
+import com.github.mikephil.charting.components.LimitLine;
 import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.components.YAxis;
 import com.github.mikephil.charting.data.Entry;
 import com.github.mikephil.charting.data.LineData;
 import com.github.mikephil.charting.data.LineDataSet;
 import com.github.mikephil.charting.formatter.ValueFormatter;
-import com.github.mikephil.charting.listener.ChartTouchListener;
-import com.github.mikephil.charting.listener.OnChartGestureListener;
 import com.hjq.permissions.XXPermissions;
 import com.hjq.permissions.permission.PermissionLists;
 import com.hjq.window.EasyWindow;
@@ -61,6 +58,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener {
     private static final String TAG = "MainActivity";
@@ -169,7 +168,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                 .setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
                 // 设置成可拖拽的
                 .setWindowDraggableRule(new MovingWindowDraggableRule())
-                .setWindowLocationPercent(0.68f, 0.1f)
+                .setWindowLocationPercent(0.71f, 0.13f)
                 .setOnClickListenerByView(R.id.iv_close, (OnWindowViewClickListener<ImageView>) (easyWindow, view) -> {
                     easyWindow.setVisibilityByView(R.id.iv_close, View.GONE);
                     easyWindow.setVisibilityByView(R.id.nested_scroll_view, View.GONE);
@@ -556,8 +555,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     //region 实时曲线
     private static final int CHART_HISTORY_COUNT = 60;
     private static final int CHART_VISIBLE_COUNT = 20;
+    private static final int CHART_X_LABEL_COUNT = 10;
     private static final float CHART_DEFAULT_Y_MAX = 1f;
-    private static final String CHART_PICTURE_DIR = "GasDataPop";
 
     private LineChart chartDepth;
     private LineChart chartSpeed;
@@ -569,15 +568,10 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private final List<Float> speedSamples = new ArrayList<>();
     private float depthYMax = CHART_DEFAULT_Y_MAX;
     private float speedYMax = CHART_DEFAULT_Y_MAX;
-    private final ChartViewport depthViewport = new ChartViewport();
-    private final ChartViewport speedViewport = new ChartViewport();
     private boolean simulating;
     private int simulateTick;
 
-    private static class ChartViewport {
-        float startX = 0f;
-        boolean followEnd = true;
-    }
+    private final ExecutorService chartSaveExecutor = Executors.newSingleThreadExecutor();
 
     private void initChart() {
         chartDepth = findViewById(R.id.chart_depth);
@@ -589,8 +583,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         if (chartDepth == null || chartSpeed == null) {
             return;
         }
-        setupChart(chartDepth, depthViewport);
-        setupChart(chartSpeed, speedViewport);
+        setupChart(chartDepth);
+        setupChart(chartSpeed);
         View saveView = findViewById(R.id.tv_chart_save);
         if (saveView != null) {
             saveView.setOnClickListener(v -> saveChartScreenshot());
@@ -651,7 +645,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         }
     };
 
-    private void setupChart(LineChart chart, final ChartViewport viewport) {
+    private void setupChart(LineChart chart) {
         chart.setTouchEnabled(true);
         chart.setDragEnabled(true);
         chart.setScaleEnabled(false);
@@ -666,90 +660,14 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         chart.setNoDataText(getString(R.string.ty_chart_sample_tip));
         chart.setNoDataTextColor(getColor(R.color.chart_hint_text));
         chart.setExtraOffsets(2f, 6f, 8f, 2f);
-        chart.setVisibleXRangeMaximum(CHART_VISIBLE_COUNT);
+        chart.setVisibleXRange(CHART_VISIBLE_COUNT, CHART_VISIBLE_COUNT);
         chart.getDescription().setEnabled(false);
         chart.getLegend().setEnabled(false);
-        chart.setOnChartGestureListener(new OnChartGestureListener() {
-            @Override
-            public void onChartGestureStart(MotionEvent me, ChartTouchListener.ChartGesture lastPerformedGesture) {
-
-            }
-
-            @Override
-            public void onChartGestureEnd(MotionEvent me, ChartTouchListener.ChartGesture lastPerformedGesture) {
-                syncChartViewport(chart, viewport);
-            }
-
-            @Override
-            public void onChartLongPressed(MotionEvent me) {
-
-            }
-
-            @Override
-            public void onChartDoubleTapped(MotionEvent me) {
-
-            }
-
-            @Override
-            public void onChartSingleTapped(MotionEvent me) {
-
-            }
-
-            @Override
-            public void onChartFling(MotionEvent me1, MotionEvent me2, float velocityX, float velocityY) {
-                syncChartViewport(chart, viewport);
-            }
-
-            @Override
-            public void onChartScale(MotionEvent me, float scaleX, float scaleY) {
-
-            }
-
-            @Override
-            public void onChartTranslate(MotionEvent me, float dX, float dY) {
-                syncChartViewport(chart, viewport);
-            }
-        });
-        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        chart.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-            private float downY;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downX = event.getX();
-                        downY = event.getY();
-                        if (v.getParent() != null) {
-                            v.getParent().requestDisallowInterceptTouchEvent(true);
-                        }
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        float dx = event.getX() - downX;
-                        float dy = event.getY() - downY;
-                        if (v.getParent() != null && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > touchSlop) {
-                            v.getParent().requestDisallowInterceptTouchEvent(false);
-                        }
-                        break;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        if (v.getParent() != null) {
-                            v.getParent().requestDisallowInterceptTouchEvent(false);
-                        }
-                        break;
-                    default:
-                        break;
-                }
-                return false;
-            }
-        });
-
         XAxis xAxis = chart.getXAxis();
         xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
         xAxis.setAxisMinimum(0f);
         xAxis.setAxisMaximum(CHART_VISIBLE_COUNT);
-        xAxis.setLabelCount(6, true);
+        xAxis.setLabelCount(CHART_X_LABEL_COUNT, true);
         xAxis.setGranularity(1f);
         xAxis.setDrawGridLines(true);
         xAxis.setGridColor(getColor(R.color.chart_grid));
@@ -759,13 +677,22 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         xAxis.setTextSize(8f);
         xAxis.setValueFormatter(new ChartXAxisFormatter(chart));
 
+        LimitLine xZeroLine = new LimitLine(0f);
+        xZeroLine.setLineColor(getColor(R.color.chart_zero_line));
+        xZeroLine.setLineWidth(1.2f);
+        xAxis.addLimitLine(xZeroLine);
+        xAxis.setDrawLimitLinesBehindData(true);
+
         YAxis axisLeft = chart.getAxisLeft();
         axisLeft.setAxisMinimum(0f);
         axisLeft.setAxisMaximum(CHART_DEFAULT_Y_MAX);
-        axisLeft.setLabelCount(6, true);
+        axisLeft.setLabelCount(5, true);
         axisLeft.setDrawGridLines(true);
         axisLeft.setGridColor(getColor(R.color.chart_grid));
         axisLeft.setGridLineWidth(0.8f);
+        axisLeft.setDrawZeroLine(true);
+        axisLeft.setZeroLineColor(getColor(R.color.chart_zero_line));
+        axisLeft.setZeroLineWidth(1.2f);
         axisLeft.setDrawAxisLine(false);
         axisLeft.setTextColor(getColor(R.color.chart_axis_text));
         axisLeft.setTextSize(8f);
@@ -799,7 +726,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private float resolveYMax(float currentMax, float value) {
         float result = Math.max(currentMax, CHART_DEFAULT_Y_MAX);
         while (value > result) {
-            result *= 4f;
+            result *= 2f;
         }
         return result;
     }
@@ -813,7 +740,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     ? getString(R.string.ty_chart_empty_value)
                     : String.format(Locale.US, "%.3f m", depthSamples.get(depthSamples.size() - 1)));
         }
-        renderChart(chartDepth, depthSamples, R.color.chart_depth, depthYMax, depthViewport);
+        renderChart(chartDepth, depthSamples, R.color.chart_depth, depthYMax);
     }
 
     private void refreshSpeedChart() {
@@ -825,33 +752,17 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     ? getString(R.string.ty_chart_empty_value)
                     : String.format(Locale.US, "%.3f m/s", speedSamples.get(speedSamples.size() - 1)));
         }
-        renderChart(chartSpeed, speedSamples, R.color.chart_speed, speedYMax, speedViewport);
+        renderChart(chartSpeed, speedSamples, R.color.chart_speed, speedYMax);
     }
 
-    private void syncChartViewport(LineChart chart, ChartViewport viewport) {
-        if (chart.getData() == null || chart.getData().getEntryCount() == 0) {
-            viewport.startX = 0f;
-            viewport.followEnd = true;
-            return;
-        }
-        float lowest = chart.getLowestVisibleX();
-        if (lowest < 0f) {
-            lowest = 0f;
-        }
-        viewport.startX = lowest;
-        viewport.followEnd = lowest + CHART_VISIBLE_COUNT >= chart.getXAxis().getAxisMaximum() - 0.5f;
-    }
-
-    private void renderChart(LineChart chart, List<Float> samples, int colorRes, float yMax, ChartViewport viewport) {
+    private void renderChart(LineChart chart, List<Float> samples, int colorRes, float yMax) {
         if (samples.isEmpty()) {
-            viewport.startX = 0f;
-            viewport.followEnd = true;
             chart.clear();
             chart.invalidate();
             return;
         }
         boolean hasVisible = chart.getData() != null && chart.getData().getEntryCount() > 0;
-        if (hasVisible && !viewport.followEnd) {
+        if (hasVisible && isBrowsingHistory(chart)) {
             return;
         }
         float maxX = Math.max(CHART_VISIBLE_COUNT, samples.size() - 1);
@@ -871,11 +782,13 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             chart.setData(new LineData(dataSet));
         }
         dataSet.setMode(LineDataSet.Mode.LINEAR);
-        dataSet.setDrawCircles(false);
-        dataSet.setDrawValues(false);
+        dataSet.setDrawCircles(true);
+        dataSet.setDrawValues(true);
+        dataSet.setValueTextColor(getColor(colorRes));
+        dataSet.setValueTextSize(8f);
         dataSet.setLineWidth(2f);
         dataSet.setColor(getColor(colorRes));
-        dataSet.setDrawFilled(true);
+        dataSet.setDrawFilled(false);
         dataSet.setFillColor(getColor(colorRes));
         dataSet.setFillAlpha(60);
         dataSet.setHighLightColor(getColor(colorRes));
@@ -883,22 +796,20 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         XAxis xAxis = chart.getXAxis();
         xAxis.setAxisMinimum(0f);
         xAxis.setAxisMaximum(maxX);
-        xAxis.setLabelCount(resolveXLabelCount(maxX), true);
+        xAxis.setLabelCount(CHART_X_LABEL_COUNT, true);
         chart.getAxisLeft().setAxisMaximum(yMax);
-        chart.setVisibleXRangeMaximum(CHART_VISIBLE_COUNT);
+        chart.setVisibleXRange(CHART_VISIBLE_COUNT, CHART_VISIBLE_COUNT);
         chart.notifyDataSetChanged();
         if (samples.size() > CHART_VISIBLE_COUNT) {
             chart.moveViewToX(maxX);
-            viewport.startX = maxX - CHART_VISIBLE_COUNT;
-        } else {
-            viewport.startX = 0f;
         }
-        viewport.followEnd = true;
         chart.invalidate();
     }
 
-    private int resolveXLabelCount(float maxX) {
-        return Math.max(6, (int) Math.ceil(maxX / 4f) + 1);
+    private boolean isBrowsingHistory(LineChart chart) {
+        float lowest = chart.getLowestVisibleX();
+        float lastAxisMax = chart.getXAxis().getAxisMaximum();
+        return lowest < lastAxisMax - CHART_VISIBLE_COUNT - 0.5f;
     }
 
     private void refreshChartXAxis() {
@@ -961,30 +872,45 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             showChartSaveResult(false);
             return;
         }
+        final Bitmap bitmap = renderChartPanelBitmap(panel);
+        final String fileName = "river_chart_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            chartSaveExecutor.execute(() -> saveBitmapByMediaStore(bitmap, fileName));
+        } else {
+            requestLegacyStoragePermission(bitmap, fileName);
+        }
+    }
+
+    private Bitmap renderChartPanelBitmap(View panel) {
         int scale = 2;
         Bitmap bitmap = Bitmap.createBitmap(panel.getWidth() * scale, panel.getHeight() * scale, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         canvas.scale(scale, scale);
         panel.draw(canvas);
-        String fileName = "river_chart_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveBitmapByMediaStore(bitmap, fileName);
-        } else {
-            requestLegacyStoragePermission(bitmap, fileName);
-        }
+        return bitmap;
     }
 
     private void showChartSaveResult(boolean success) {
         Toast.makeText(this, success ? R.string.ty_chart_saved : R.string.ty_chart_save_failed, Toast.LENGTH_LONG).show();
     }
 
+    private void notifyChartSaveResult(final boolean success) {
+        post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            showChartSaveResult(success);
+        });
+    }
+
     private void saveBitmapByMediaStore(Bitmap bitmap, String fileName) {
         OutputStream outputStream = null;
+        boolean success = false;
         try {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + CHART_PICTURE_DIR);
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES);
             values.put(MediaStore.Images.Media.IS_PENDING, 1);
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) {
@@ -996,13 +922,14 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             }
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream);
             outputStream.flush();
+            outputStream.close();
+            outputStream = null;
             values.clear();
             values.put(MediaStore.Images.Media.IS_PENDING, 0);
             getContentResolver().update(uri, values, null, null);
-            showChartSaveResult(true);
+            success = true;
         } catch (Exception e) {
             LogUtils.e(TAG, "saveBitmapByMediaStore error: " + e.getMessage(), e);
-            showChartSaveResult(false);
         } finally {
             if (outputStream != null) {
                 try {
@@ -1011,6 +938,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     LogUtils.e(TAG, "close stream error: " + e.getMessage(), e);
                 }
             }
+            bitmap.recycle();
+            notifyChartSaveResult(success);
         }
     }
 
@@ -1019,32 +948,32 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                 .permission(PermissionLists.getWriteExternalStoragePermission())
                 .request((grantedList, deniedList) -> {
                     if (CollectionUtils.isNotEmpty(grantedList)) {
-                        saveBitmapToPictures(bitmap, fileName);
+                        chartSaveExecutor.execute(() -> saveBitmapToPictures(bitmap, fileName));
                     } else {
+                        bitmap.recycle();
                         showChartSaveResult(false);
                     }
                 });
     }
 
     private void saveBitmapToPictures(Bitmap bitmap, String fileName) {
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), CHART_PICTURE_DIR);
-        if (!dir.exists() && !dir.mkdirs()) {
-            showChartSaveResult(false);
-            return;
-        }
-        File file = new File(dir, fileName);
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+        boolean success = false;
         OutputStream outputStream = null;
         try {
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IOException("create pictures dir failed");
+            }
+            File file = new File(dir, fileName);
             outputStream = new FileOutputStream(file);
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream);
             outputStream.flush();
             outputStream.close();
             outputStream = null;
             MediaScannerConnection.scanFile(this, new String[]{ file.getAbsolutePath() }, new String[]{ "image/png" }, null);
-            showChartSaveResult(true);
+            success = true;
         } catch (Exception e) {
             LogUtils.e(TAG, "saveBitmapToPictures error: " + e.getMessage(), e);
-            showChartSaveResult(false);
         } finally {
             if (outputStream != null) {
                 try {
@@ -1053,6 +982,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     LogUtils.e(TAG, "close stream error: " + e.getMessage(), e);
                 }
             }
+            bitmap.recycle();
+            notifyChartSaveResult(success);
         }
     }
 
@@ -1070,6 +1001,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         removeCallbacks(cmdM80Runnable);
         removeCallbacks(cmdLL01Runnable);
         removeCallbacks(simulateRunnable);
+        chartSaveExecutor.shutdown();
         if (tcpClientLL01 != null) {
             tcpClientLL01.release();
         }

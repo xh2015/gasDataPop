@@ -24,6 +24,7 @@
     <color name="chart_depth">#FF4FC3F7</color>
     <color name="chart_speed">#FFFFB74D</color>
     <color name="chart_grid">#26FFFFFF</color>
+    <color name="chart_zero_line">#80FFFFFF</color>
     <color name="chart_axis_text">#99FFFFFF</color>
     <color name="chart_hint_text">#80FFFFFF</color>
     <color name="chart_saved_text">#FF81C784</color>

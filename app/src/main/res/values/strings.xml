@@ -20,7 +20,6 @@
     <string name="ty_realtime_chart">实时曲线</string>
     <string name="ty_chart_depth">水深 (m)</string>
     <string name="ty_chart_speed">流速 (m/s)</string>
-    <string name="ty_chart_recent">最近20点</string>
     <string name="ty_chart_sample_tip">暂无数据</string>
     <string name="ty_chart_save">保存图片</string>
     <string name="ty_chart_saved">曲线图片已保存到相册</string>
