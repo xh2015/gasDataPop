@@ -60,6 +60,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 
 public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener {
@@ -83,7 +84,9 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         //initView();
         //initMqtt();
         initTcpClient();
+        initRiverParams();
         initChart();
+        initBackPressed();
     }
 
     @Override
@@ -166,7 +169,6 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         easyWindowGAS = EasyWindow.with(this.getApplication())
                 .setContentView(R.layout.pop_gas_data)
                 .setWindowTag("gas")
-                .setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
                 // 设置成可拖拽的
                 .setWindowDraggableRule(new MovingWindowDraggableRule())
                 .setWindowLocationPercent(0.71f, 0.13f)
@@ -178,12 +180,11 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                     easyWindow.setVisibilityByView(R.id.nested_scroll_view, View.VISIBLE);
                 });
         easyWindowGAS.show();
-        initRiverParams();
     }
 
     private void initRiverParams() {
-        EditText etRiverWidth = (EditText) easyWindowGAS.findViewById(R.id.et_river_width);
-        EditText etRiverCoefficient = (EditText) easyWindowGAS.findViewById(R.id.et_river_coefficient);
+        EditText etRiverWidth = findViewById(R.id.et_river_width);
+        EditText etRiverCoefficient = findViewById(R.id.et_river_coefficient);
         if (etRiverWidth == null || etRiverCoefficient == null) {
             return;
         }
@@ -802,8 +803,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             chart.setData(new LineData(dataSet));
         }
         dataSet.setMode(LineDataSet.Mode.LINEAR);
-        dataSet.setDrawCircles(true);
-        dataSet.setDrawValues(true);
+        dataSet.setDrawCircles(false);
+        dataSet.setDrawValues(false);
         dataSet.setValueTextColor(getColor(colorRes));
         dataSet.setValueTextSize(8f);
         dataSet.setLineWidth(2f);
@@ -1016,6 +1017,26 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     //endregion
 
     //region生命周期
+    private static final long BACK_EXIT_INTERVAL_MS = 2000L;
+    private long lastBackTime = 0;
+
+    private void initBackPressed() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                long now = System.currentTimeMillis();
+                if (now - lastBackTime <= BACK_EXIT_INTERVAL_MS) {
+                    EasyWindowManager.cancelAllWindow();
+                    finish();
+                } else {
+                    lastBackTime = now;
+                    Toast.makeText(getApplicationContext(),
+                            R.string.ty_back_pressed_again, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
     @Override
     protected void onDestroy() {
         removeCallbacks(cmdM80Runnable);
