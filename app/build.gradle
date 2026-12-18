@@ -89,6 +89,10 @@ dependencies {
     // 悬浮窗框架：https://github.com/getActivity/EasyWindow
     implementation 'com.github.getActivity:EasyWindow:13.2'
 
+    // 图表库：https://github.com/PhilJay/MPAndroidChart
+    // 使用 3.1.0 经典版本（v4.x 要求 compileSdk 35 且引入了 Compose 依赖，与本工程 AGP 版本不兼容）
+    implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
+
     //https://github.com/junixapp/XPopup
     implementation 'com.github.li-xiaojun:XPopup:2.10.0'
 
