@@ -25,7 +25,6 @@ import com.blankj.utilcode.util.KeyboardUtils;
 import com.blankj.utilcode.util.LogUtils;
 import com.blankj.utilcode.util.SPUtils;
 import com.github.mikephil.charting.charts.LineChart;
-import com.github.mikephil.charting.components.LimitLine;
 import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.components.YAxis;
 import com.github.mikephil.charting.data.Entry;
@@ -60,6 +59,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import androidx.appcompat.app.AlertDialog;
 
 public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener {
     private static final String TAG = "MainActivity";
@@ -553,9 +554,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     //endregion*/
 
     //region 实时曲线
-    private static final int CHART_HISTORY_COUNT = 60;
     private static final int CHART_VISIBLE_COUNT = 20;
-    private static final int CHART_X_LABEL_COUNT = 10;
+    private static final int CHART_X_LABEL_COUNT = 11;
     private static final float CHART_DEFAULT_Y_MAX = 1f;
 
     private LineChart chartDepth;
@@ -589,10 +589,32 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         if (saveView != null) {
             saveView.setOnClickListener(v -> saveChartScreenshot());
         }
+        View clearView = findViewById(R.id.tv_chart_clear);
+        if (clearView != null) {
+            clearView.setOnClickListener(v -> confirmClearChartData());
+        }
         if (tvChartTest != null) {
             tvChartTest.setOnClickListener(v -> toggleSimulation());
         }
         refreshChartXAxis();
+        refreshDepthChart();
+        refreshSpeedChart();
+    }
+
+    private void confirmClearChartData() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ty_chart_clear_title)
+                .setMessage(R.string.ty_chart_clear_message)
+                .setPositiveButton(R.string.ty_chart_clear_confirm, (dialog, which) -> clearChartData())
+                .setNegativeButton(R.string.ty_chart_clear_cancel, null)
+                .show();
+    }
+
+    private void clearChartData() {
+        depthSamples.clear();
+        speedSamples.clear();
+        depthYMax = CHART_DEFAULT_Y_MAX;
+        speedYMax = CHART_DEFAULT_Y_MAX;
         refreshDepthChart();
         refreshSpeedChart();
     }
@@ -677,12 +699,6 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         xAxis.setTextSize(8f);
         xAxis.setValueFormatter(new ChartXAxisFormatter(chart));
 
-        LimitLine xZeroLine = new LimitLine(0f);
-        xZeroLine.setLineColor(getColor(R.color.chart_zero_line));
-        xZeroLine.setLineWidth(1.2f);
-        xAxis.addLimitLine(xZeroLine);
-        xAxis.setDrawLimitLinesBehindData(true);
-
         YAxis axisLeft = chart.getAxisLeft();
         axisLeft.setAxisMinimum(0f);
         axisLeft.setAxisMaximum(CHART_DEFAULT_Y_MAX);
@@ -693,7 +709,9 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         axisLeft.setDrawZeroLine(true);
         axisLeft.setZeroLineColor(getColor(R.color.chart_zero_line));
         axisLeft.setZeroLineWidth(1.2f);
-        axisLeft.setDrawAxisLine(false);
+        axisLeft.setDrawAxisLine(true);
+        axisLeft.setAxisLineColor(getColor(R.color.chart_zero_line));
+        axisLeft.setAxisLineWidth(1.2f);
         axisLeft.setTextColor(getColor(R.color.chart_axis_text));
         axisLeft.setTextSize(8f);
         axisLeft.setValueFormatter(new ChartAxisFormatter());
@@ -718,9 +736,6 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
 
     private void appendChartSample(List<Float> samples, float value) {
         samples.add(value);
-        while (samples.size() > CHART_HISTORY_COUNT) {
-            samples.remove(0);
-        }
     }
 
     private float resolveYMax(float currentMax, float value) {
@@ -757,6 +772,11 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
 
     private void renderChart(LineChart chart, List<Float> samples, int colorRes, float yMax) {
         if (samples.isEmpty()) {
+            XAxis xAxis = chart.getXAxis();
+            xAxis.setAxisMinimum(0f);
+            xAxis.setAxisMaximum(CHART_VISIBLE_COUNT);
+            chart.getAxisLeft().setAxisMaximum(CHART_DEFAULT_Y_MAX);
+            chart.fitScreen();
             chart.clear();
             chart.invalidate();
             return;
@@ -848,7 +868,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             if (riverWidth > 0) {
                 return formatAxisLabel(riverWidth * ratio);
             }
-            return Math.round(ratio * CHART_VISIBLE_COUNT - CHART_VISIBLE_COUNT) + "s";
+            return String.valueOf(Math.round(ratio * CHART_VISIBLE_COUNT));
         }
     }
 

@@ -22,6 +22,11 @@
     <string name="ty_chart_speed">流速 (m/s)</string>
     <string name="ty_chart_sample_tip">暂无数据</string>
     <string name="ty_chart_save">保存图片</string>
+    <string name="ty_chart_clear">清空数据</string>
+    <string name="ty_chart_clear_title">清空数据</string>
+    <string name="ty_chart_clear_message">确定要清空曲线数据吗？清空后无法恢复。</string>
+    <string name="ty_chart_clear_confirm">确定清空</string>
+    <string name="ty_chart_clear_cancel">取消</string>
     <string name="ty_chart_saved">曲线图片已保存到相册</string>
     <string name="ty_chart_save_failed">保存失败，请重试</string>
     <string name="ty_chart_river_width">河宽 %1$s m</string>
