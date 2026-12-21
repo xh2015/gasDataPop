@@ -114,7 +114,8 @@
             android:paddingBottom="6dp"
             android:text="@string/ty_chart_test_start"
             android:textColor="@color/white"
-            android:textSize="11sp" />
+            android:textSize="11sp"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tv_chart_clear"

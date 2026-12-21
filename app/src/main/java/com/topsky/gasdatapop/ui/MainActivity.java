@@ -59,6 +59,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -580,9 +581,14 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     //endregion*/
 
     //region 实时曲线
-    private static final int CHART_VISIBLE_COUNT = 20;
+    private static final int CHART_VISIBLE_COUNT = 120;
     private static final int CHART_X_LABEL_COUNT = 11;
     private static final float CHART_DEFAULT_Y_MAX = 1f;
+    private static final int SIMULATE_CYCLE_TICKS = 60;
+    private static final float SIMULATE_BANK_DEPTH = 0.15f;
+    private static final float SIMULATE_MAX_DEPTH = 1.55f;
+    private static final float SIMULATE_MAX_SPEED = 0.78f;
+    private static final float SIMULATE_DEPTH_NOISE = 0.012f;
 
     private LineChart chartDepth;
     private LineChart chartSpeed;
@@ -592,6 +598,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private TextView tvChartTest;
     private final List<Float> depthSamples = new ArrayList<>();
     private final List<Float> speedSamples = new ArrayList<>();
+    private final Random simulateRandom = new Random();
     private float depthYMax = CHART_DEFAULT_Y_MAX;
     private float speedYMax = CHART_DEFAULT_Y_MAX;
     private boolean simulating;
@@ -678,10 +685,10 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         @Override
         public void run() {
             simulateTick++;
-            float t = simulateTick;
-            waterDepth = Math.max(0.02f, 0.85f + 0.55f * (float) Math.sin(t / 4.5f));
-            instantSpeed = Math.max(0.01f, 0.45f + 0.42f * (float) Math.sin(t / 6.5f + 1.2f));
-            waterTemp = 26.5f + 1.5f * (float) Math.sin(t / 9f);
+            int t = simulateTick;
+            waterDepth = simulateCrossSectionDepth(t);
+            instantSpeed = simulateCrossSectionSpeed(waterDepth);
+            waterTemp = 26.5f + 1.5f * (float) Math.sin(t / 18f);
             hasM80Data = true;
             hasLL01Data = true;
             appendDepthSample(waterDepth);
@@ -692,6 +699,39 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             postDelayed(this, 1000);
         }
     };
+
+    private float simulateCrossSectionDepth(int tick) {
+        float ratio = simulateCrossSectionRatio(tick);
+        float depth = SIMULATE_BANK_DEPTH + (SIMULATE_MAX_DEPTH - SIMULATE_BANK_DEPTH) * ratio;
+        depth += (simulateRandom.nextFloat() - 0.5f) * 2f * SIMULATE_DEPTH_NOISE;
+        return Math.max(0.02f, depth);
+    }
+
+    private float simulateCrossSectionRatio(int tick) {
+        float phase = (float) (tick % SIMULATE_CYCLE_TICKS) / SIMULATE_CYCLE_TICKS;
+        if (phase < 0.35f) {
+            return smoothStep(phase / 0.35f);
+        }
+        if (phase < 0.60f) {
+            return 1f;
+        }
+        if (phase < 0.92f) {
+            return smoothStep(1f - (phase - 0.60f) / 0.32f);
+        }
+        return 0f;
+    }
+
+    private float smoothStep(float x) {
+        float v = Math.max(0f, Math.min(1f, x));
+        return v * v * (3f - 2f * v);
+    }
+
+    private float simulateCrossSectionSpeed(float depth) {
+        float ratio = Math.max(0f, Math.min(1f, depth / SIMULATE_MAX_DEPTH));
+        float speed = SIMULATE_MAX_SPEED * (float) Math.pow(ratio, 2f / 3f);
+        speed += (simulateRandom.nextFloat() - 0.5f) * 0.02f;
+        return Math.max(0.01f, speed);
+    }
 
     private void setupChart(LineChart chart) {
         chart.setTouchEnabled(true);
@@ -749,12 +789,28 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     }
 
     private void appendDepthSample(float value) {
+        if (value > 300 || value < 0) {
+            //防止传感器数据异常导致图表异常显示
+            if (CollectionUtils.isNotEmpty(depthSamples)) {
+                value = depthSamples.get(depthSamples.size() - 1);
+            } else {
+                value = 0;
+            }
+        }
         appendChartSample(depthSamples, value);
         depthYMax = resolveYMax(depthYMax, value);
         refreshDepthChart();
     }
 
     private void appendSpeedSample(float value) {
+        if (value > 100 || value < 0) {
+            //防止传感器数据异常导致图表异常显示
+            if (CollectionUtils.isNotEmpty(speedSamples)) {
+                value = speedSamples.get(speedSamples.size() - 1);
+            } else {
+                value = 0;
+            }
+        }
         appendChartSample(speedSamples, value);
         speedYMax = resolveYMax(speedYMax, value);
         refreshSpeedChart();
