@@ -18,12 +18,6 @@ import com.hjq.window.EasyWindow;
 import com.hjq.window.EasyWindowManager;
 import com.hjq.window.OnWindowViewClickListener;
 import com.hjq.window.draggable.MovingWindowDraggableRule;
-import com.skydroid.rcsdk.PipelineManager;
-import com.skydroid.rcsdk.RCSDKManager;
-import com.skydroid.rcsdk.SDKManagerCallBack;
-import com.skydroid.rcsdk.comm.CommListener;
-import com.skydroid.rcsdk.common.error.SkyException;
-import com.skydroid.rcsdk.common.pipeline.Pipeline;
 import com.topsky.gasdatapop.R;
 import com.topsky.gasdatapop.base.BaseActivity;
 import com.topsky.gasdatapop.bean.GasInfo;
@@ -31,14 +25,14 @@ import com.topsky.gasdatapop.constant.DefaultConstant;
 import com.topsky.gasdatapop.constant.SpConstant;
 import com.topsky.gasdatapop.databinding.ActivityMainBinding;
 import com.topsky.gasdatapop.mqtt.MQTTManager;
+import com.topsky.gasdatapop.tcp.TcpClient;
+import com.topsky.gasdatapop.tcp.TcpListener;
 import com.topsky.gasdatapop.utils.HexUtils;
 import com.topsky.gasdatapop.utils.ProtocolParser;
 
 import java.util.List;
 
-import androidx.annotation.Nullable;
-
-public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener {
+public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener, TcpListener {
     private static final String TAG = "MainActivity";
     private static final int CLICK_THRESHOLD = 6;
     private static final long CLICK_INTERVAL_MS = 2000L;
@@ -156,7 +150,9 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     }
 
     //region 遥控器通信
-    private Pipeline pipeline;
+    private TcpClient tcpClient;
+    private static final String TCP_HOST = "192.168.144.159";
+    private static final int TCP_PORT = 8899;
     private boolean isDeviceOnline = false;
     private final ProtocolParser protocolParser = new ProtocolParser(new ProtocolParser.OnFrameParsedListener() {
         @Override
@@ -169,8 +165,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private final Runnable cmdRunnable = new Runnable() {
         @Override
         public void run() {
-            if (pipeline != null) {
-                pipeline.writeData(cmdRealtime);
+            if (tcpClient != null) {
+                tcpClient.send(cmdRealtime);
             }
             postDelayed(this, 1000);
         }
@@ -179,63 +175,46 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     private void initTcpClient() {
         removeCallbacks(cmdRunnable);
         postDelayed(cmdRunnable, 1000);
-        RCSDKManager.INSTANCE.initSDK(this, new SDKManagerCallBack() {
-            @Override
-            public void onRcConnected() {
-                LogUtils.d(TAG, "onRcConnected");
-                createPipeline();
-            }
-
-            @Override
-            public void onRcConnectFail(@Nullable SkyException e) {
-                LogUtils.e(TAG, "onRcConnectFail:" + (e == null ? "" : e.getMessage()));
-            }
-
-            @Override
-            public void onRcDisconnect() {
-                LogUtils.d(TAG, "onRcDisconnect");
-            }
-        });
-        RCSDKManager.INSTANCE.setMainThreadCallBack(true);
-        RCSDKManager.INSTANCE.connectToRC();
+        tcpClient = new TcpClient(TCP_HOST, TCP_PORT);
+        tcpClient.setListener(this);
+        tcpClient.connect();
     }
 
-    private void createPipeline() {
-        pipeline = PipelineManager.INSTANCE.createTCPPipeline("192.168.144.159", 8899, true, true);
-        if (pipeline != null) {
-            pipeline.setOnCommListener(new CommListener() {
-                @Override
-                public void onConnectSuccess() {
-                    LogUtils.d(TAG, "onConnectSuccess");
-                }
+    @Override
+    public void onConnected() {
+        LogUtils.d(TAG, "onConnectSuccess");
+        isDeviceOnline = true;
+        changeDeviceStatus(true);
+    }
 
-                @Override
-                public void onConnectFail(SkyException e) {
-                    LogUtils.e(TAG, "onConnectFail:" + (e == null ? "" : e.getMessage()));
-                    isDeviceOnline = false;
-                    changeDeviceStatus(false);
-                }
+    @Override
+    public void onReConnect(String msg) {
 
-                @Override
-                public void onDisconnect() {
-                    LogUtils.d(TAG, "onDisconnect");
-                    isDeviceOnline = false;
-                    changeDeviceStatus(false);
-                    protocolParser.reset();
-                }
+    }
 
-                @Override
-                public void onReadData(byte[] bytes) {
-                    LogUtils.d(TAG, "接收到的数据:" + HexUtils.bytesToHex(bytes));
-                    if (!isDeviceOnline) {
-                        isDeviceOnline = true;
-                        changeDeviceStatus(true);
-                    }
-                    protocolParser.feed(bytes);
-                }
-            });
-            PipelineManager.INSTANCE.connectPipeline(pipeline);
+    @Override
+    public void onDisconnected() {
+        LogUtils.d(TAG, "onDisconnect");
+        isDeviceOnline = false;
+        changeDeviceStatus(false);
+        protocolParser.reset();
+    }
+
+    @Override
+    public void onReceived(byte[] data) {
+        LogUtils.d(TAG, "接收到的数据:" + HexUtils.bytesToHex(data));
+        if (!isDeviceOnline) {
+            isDeviceOnline = true;
+            changeDeviceStatus(true);
         }
+        protocolParser.feed(data);
+    }
+
+    @Override
+    public void onError(Exception e) {
+        LogUtils.e(TAG, "onConnectFail:" + (e == null ? "" : e.getMessage()));
+        isDeviceOnline = false;
+        changeDeviceStatus(false);
     }
     //endregion
 
@@ -288,7 +267,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             easyWindowGAS.setTextByTextView(R.id.tvDeviceTitle, getString(online ? R.string.device_online : R.string.device_offline));
         }
     }
-//endregion
+    //endregion
 
     /*//region MQTT 云平台
     private void initMqtt() {
@@ -336,15 +315,14 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     @Override
     protected void onDestroy() {
         removeCallbacks(cmdRunnable);
-        RCSDKManager.INSTANCE.disconnectRC();
         //断开通讯管道
-        if (pipeline != null) {
-            PipelineManager.INSTANCE.disconnectPipeline(pipeline);
+        if (tcpClient != null) {
+            tcpClient.release();
         }
         EasyWindowManager.cancelAllWindow();
         //MQTTManager.getInstance().release();
         super.onDestroy();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
-//endregion
+    //endregion
 }
