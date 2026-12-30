@@ -28,7 +28,6 @@ import com.hjq.window.EasyWindowManager;
 import com.hjq.window.OnWindowViewClickListener;
 import com.hjq.window.draggable.MovingWindowDraggableRule;
 import com.tencent.mmkv.MMKV;
-import com.topsky.gasdatapop.BuildConfig;
 import com.topsky.gasdatapop.R;
 import com.topsky.gasdatapop.base.BaseActivity;
 import com.topsky.gasdatapop.bean.GasInfo;
@@ -488,6 +487,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements T
             stopService(new Intent(this, MonitorService.class));
         }
         binding.fpvWidget.stop();
+        binding.fpvWidget1.stop();
     }
 
     //订阅海康视频流
@@ -499,12 +499,21 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements T
                 "rtsp://%s:%s@%s:%d/Streaming/Channels/%s",
                 DEVICE_USER, DEVICE_PASSWORD, DEVICE_IP, RTSP_PORT, RTSP_CHANNEL);
         Log.i(TAG, "视频地址：" + videoUrl);
-        if (BuildConfig.DEBUG) {
+        /*if (BuildConfig.DEBUG) {
             videoUrl = "rtsp://192.168.144.144:8554/front";
-        }
+        }*/
         binding.fpvWidget.setUrl(videoUrl);
         binding.fpvWidget.setKeepScreenOn(true);
         binding.fpvWidget.start();
+        //initVideo1();
+    }
+
+    //订阅机器狗自带视频流
+    private void initVideo1() {
+        String videoUrl = "rtsp://192.168.144.144:8554/back";
+        binding.fpvWidget1.setUrl(videoUrl);
+        binding.fpvWidget1.setKeepScreenOn(true);
+        binding.fpvWidget1.start();
     }
     //endregion
 }
