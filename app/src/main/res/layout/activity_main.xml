@@ -65,13 +65,15 @@
             android:id="@+id/fpvWidget"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:background="#ff0000" />
 
         <com.skydroid.fpvplayer.FPVWidget
             android:id="@+id/fpvWidget1"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="#0000ff"
             android:visibility="gone" />
 
     </LinearLayout>

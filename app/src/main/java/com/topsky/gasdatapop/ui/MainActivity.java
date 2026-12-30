@@ -12,10 +12,13 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.GestureDetector;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -505,6 +508,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements T
         binding.fpvWidget.setUrl(videoUrl);
         binding.fpvWidget.setKeepScreenOn(true);
         binding.fpvWidget.start();
+        //setupVideoDoubleTapToggle();
         //initVideo1();
     }
 
@@ -514,6 +518,46 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements T
         binding.fpvWidget1.setUrl(videoUrl);
         binding.fpvWidget1.setKeepScreenOn(true);
         binding.fpvWidget1.start();
+    }
+
+    //视频画面双击放大/还原
+    private void setupVideoDoubleTapToggle() {
+        bindDoubleTapToggle(binding.fpvWidget, binding.fpvWidget1);
+        bindDoubleTapToggle(binding.fpvWidget1, binding.fpvWidget);
+    }
+
+    private void bindDoubleTapToggle(final View self, final View other) {
+        final GestureDetector detector = new GestureDetector(this,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDoubleTap(MotionEvent e) {
+                        toggleVideoFullScreen(self, other);
+                        return true;
+                    }
+                });
+        self.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                detector.onTouchEvent(event);
+                return true;
+            }
+        });
+    }
+
+    private void toggleVideoFullScreen(View self, View other) {
+        boolean toFullScreen = other.getVisibility() == View.VISIBLE;
+        LinearLayout.LayoutParams selfParams = (LinearLayout.LayoutParams) self.getLayoutParams();
+        LinearLayout.LayoutParams otherParams = (LinearLayout.LayoutParams) other.getLayoutParams();
+        if (toFullScreen) {
+            other.setVisibility(View.GONE);
+            otherParams.weight = 0f;
+        } else {
+            other.setVisibility(View.VISIBLE);
+            otherParams.weight = 1f;
+        }
+        selfParams.weight = 1f;
+        self.setLayoutParams(selfParams);
+        other.setLayoutParams(otherParams);
     }
     //endregion
 }
