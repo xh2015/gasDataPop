@@ -1,12 +1,10 @@
 <resources>
-    <string name="app_name">悬浮窗气体</string>
+    <string name="app_name">机器人负载</string>
     <string name="set_app_float_permission_tip">请授权悬浮窗权限</string>
     <string name="device_connected">设备已连接</string>
     <string name="device_online">设备在线</string>
     <string name="device_offline">设备离线</string>
 
-    <string name="ty_device_code">设备号</string>
-    <string name="ty_device_code_enable">启用</string>
-    <string name="ty_save">保存</string>
-    <string name="ty_save_success">保存成功</string>
+    <string name="btn_connect">连接并布防</string>
+    <string name="btn_disconnect">断开撤防</string>
 </resources>

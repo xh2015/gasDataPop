@@ -1,6 +1,17 @@
 package com.topsky.gasdatapop.ui;
 
+import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
@@ -9,36 +20,36 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.blankj.utilcode.util.CollectionUtils;
-import com.blankj.utilcode.util.KeyboardUtils;
 import com.blankj.utilcode.util.LogUtils;
-import com.blankj.utilcode.util.SPUtils;
 import com.hjq.permissions.XXPermissions;
 import com.hjq.permissions.permission.PermissionLists;
 import com.hjq.window.EasyWindow;
 import com.hjq.window.EasyWindowManager;
 import com.hjq.window.OnWindowViewClickListener;
 import com.hjq.window.draggable.MovingWindowDraggableRule;
+import com.tencent.mmkv.MMKV;
+import com.topsky.gasdatapop.BuildConfig;
 import com.topsky.gasdatapop.R;
 import com.topsky.gasdatapop.base.BaseActivity;
 import com.topsky.gasdatapop.bean.GasInfo;
 import com.topsky.gasdatapop.constant.DefaultConstant;
-import com.topsky.gasdatapop.constant.SpConstant;
 import com.topsky.gasdatapop.databinding.ActivityMainBinding;
-import com.topsky.gasdatapop.mqtt.MQTTManager;
+import com.topsky.gasdatapop.fire.FireEyeClient;
+import com.topsky.gasdatapop.fire.FirePoint;
+import com.topsky.gasdatapop.fire.service.MonitorService;
 import com.topsky.gasdatapop.tcp.TcpClient;
 import com.topsky.gasdatapop.tcp.TcpListener;
 import com.topsky.gasdatapop.utils.HexUtils;
 import com.topsky.gasdatapop.utils.ProtocolParser;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
-public class MainActivity extends BaseActivity<ActivityMainBinding> implements View.OnClickListener, TcpListener {
+public class MainActivity extends BaseActivity<ActivityMainBinding> implements TcpListener, FireEyeClient.Listener {
     private static final String TAG = "MainActivity";
-    private static final int CLICK_THRESHOLD = 6;
-    private static final long CLICK_INTERVAL_MS = 2000L;
     private EasyWindow easyWindowGAS;
-    private int clickCount = 0;
-    private long lastClickTime = 0;
 
     @Override
     protected ActivityMainBinding initViewBinding(LayoutInflater inflater) {
@@ -50,9 +61,8 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         // 添加标志保持屏幕常亮
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         checkPermission();
-        //initView();
-        //initMqtt();
         initTcpClient();
+        initFireEye();
     }
 
     @Override
@@ -89,43 +99,6 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
                         Toast.makeText(MainActivity.this, R.string.set_app_float_permission_tip, Toast.LENGTH_LONG).show();
                     }
                 });
-    }
-
-    private void initView() {
-        String deviceCode = SPUtils.getInstance().getString(SpConstant.DEVICE_CODE, DefaultConstant.deviceCode);
-        binding.etDeviceCode.setText(deviceCode);
-        binding.tvGas.setOnClickListener(v -> handleGasTextClick());
-        binding.btnSaveDeviceCode.setOnClickListener(this);
-    }
-
-    private void handleGasTextClick() {
-        long now = System.currentTimeMillis();
-        if (now - lastClickTime > CLICK_INTERVAL_MS) {
-            clickCount = 0;
-        }
-        clickCount++;
-        lastClickTime = now;
-        if (clickCount >= CLICK_THRESHOLD) {
-            clickCount = 0;
-            int visibility = binding.cardDeviceCode.getVisibility();
-            binding.cardDeviceCode.setVisibility(visibility == View.VISIBLE ? View.GONE : View.VISIBLE);
-        }
-    }
-
-    @Override
-    public void onClick(View v) {
-        if (v.getId() == R.id.btn_save_device_code) {
-            String code = binding.etDeviceCode.getText().toString().trim();
-            if (code.isEmpty()) {
-                Toast.makeText(this, R.string.ty_device_code, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            SPUtils.getInstance().put(SpConstant.DEVICE_CODE, code);
-            MQTTManager.getInstance().updateDeviceCode(code);
-            Toast.makeText(this, R.string.ty_save_success, Toast.LENGTH_SHORT).show();
-            binding.cardDeviceCode.setVisibility(View.GONE);
-            KeyboardUtils.hideSoftInput(binding.etDeviceCode);
-        }
     }
 
     private void initPop() {
@@ -269,48 +242,6 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
     }
     //endregion
 
-    /*//region MQTT 云平台
-    private void initMqtt() {
-        MQTTManager.getInstance().init(this);
-        Random random = new Random();
-        Runnable test = new Runnable() {
-            @Override
-            public void run() {
-                List<GasInfo> gasBeanList = new ArrayList<>();
-                GasInfo gasInfo = new GasInfo();
-                gasInfo.setName("CO");
-                gasInfo.setUnit("ppm");
-                gasInfo.setValue(random.nextInt(100));
-                gasInfo.setEnName("CO");
-                gasBeanList.add(gasInfo);
-
-                gasInfo = new GasInfo();
-                gasInfo.setName("O2");
-                gasInfo.setUnit("%");
-                gasInfo.setValue(random.nextInt(30));
-                gasInfo.setEnName("O2");
-                gasBeanList.add(gasInfo);
-
-                gasInfo = new GasInfo();
-                gasInfo.setName("CH4");
-                gasInfo.setUnit("ppm");
-                gasInfo.setValue(random.nextInt(100) / 10.0f);
-                gasInfo.setEnName("CH4");
-                gasBeanList.add(gasInfo);
-
-                push2Cloud(gasBeanList);
-                updatePopupDeviceInfo(gasBeanList);
-                postDelayed(this, 2000);
-            }
-        };
-        post(test);
-    }
-
-    private void push2Cloud(List<GasInfo> gasBeanList) {
-        MQTTManager.getInstance().push2Cloud(gasBeanList);
-    }
-    //endregion*/
-
     //region生命周期
     @Override
     protected void onDestroy() {
@@ -320,9 +251,260 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
             tcpClient.release();
         }
         EasyWindowManager.cancelAllWindow();
-        //MQTTManager.getInstance().release();
+        releaseFireEye();
         super.onDestroy();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    //endregion
+
+    //region 海康火眼
+    private static final String DEVICE_IP = "192.168.144.64";
+    private static final int DEVICE_PORT = 8000;
+    private static final String DEVICE_USER = "admin";
+    private static final String DEVICE_PASSWORD = "Lt147258369";
+    private static final String KEY_BATTERY_PROMPTED = "battery_prompted";
+
+    private MMKV kv;
+    private MonitorService service;
+    private boolean bound;
+
+    private final SimpleDateFormat timeFormat =
+            new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
+    private int eventCount;
+
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            service = ((MonitorService.LocalBinder) binder).getService();
+            bound = true;
+            service.setUiListener(MainActivity.this);
+            // 只同步服务当前状态，不再触发 SDK 初始化
+            renderConnectionState(service.getState(), service.getStatusText());
+            // 服务已初始化完成但界面当时没绑上时，补一条 SDK 初始化日志（只补一次）
+            String initMessage = service.getInitMessage();
+            if (!initMessage.isEmpty() && service.markInitLogShown()) {
+                appendLog("[SDK] " + initMessage);
+            }
+            // 补发 UI 未绑定期间（例如后台/锁屏时）产生的日志，如串口打开与转发记录
+            for (MonitorService.PendingLog pending : service.drainPendingLogs()) {
+                appendLog("[" + pending.tag + "] " + pending.message);
+            }
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            bound = false;
+            service = null;
+            renderConnectionState(FireEyeClient.ConnectionState.DISCONNECTED, "监测服务已断开");
+        }
+    };
+
+    private void initFireEye() {
+        kv = MMKV.defaultMMKV();
+        requestNotificationPermission();
+        requestIgnoreBatteryOptimization();
+        startMonitorService();
+        setupButtons();
+
+        renderConnectionState(FireEyeClient.ConnectionState.DISCONNECTED, "等待监测服务就绪");
+        setStatus("SDK 初始化中…");
+        initVideo();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!bound) {
+            bindService(new Intent(this, MonitorService.class), serviceConnection,
+                    Context.BIND_AUTO_CREATE);
+        }
+    }
+
+    private void setupButtons() {
+        binding.btnConnect.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (service == null) {
+                    Toast.makeText(MainActivity.this, "监测服务正在启动，请稍候",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                binding.btnConnect.setEnabled(false);
+                renderConnectionState(FireEyeClient.ConnectionState.CONNECTING,
+                        "正在登录 " + DEVICE_IP + ":" + DEVICE_PORT);
+                service.connect(DEVICE_IP, DEVICE_PORT, DEVICE_USER, DEVICE_PASSWORD,
+                        new MonitorService.ResultCallback() {
+                            @Override
+                            public void onResult(String result) {
+                                setStatus(result);
+                                appendLog("[连接] " + result);
+                                binding.btnConnect.setEnabled(true);
+                            }
+                        });
+            }
+        });
+
+        binding.btnDisconnect.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (service == null) {
+                    Toast.makeText(MainActivity.this, "监测服务未就绪",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                service.disconnect(new MonitorService.ResultCallback() {
+                    @Override
+                    public void onResult(String result) {
+                        setStatus(result);
+                        appendLog("[断开] " + result);
+                    }
+                });
+            }
+        });
+    }
+
+    private void startMonitorService() {
+        Intent intent = new Intent(this, MonitorService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent);
+        } else {
+            startService(intent);
+        }
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 1);
+        }
+    }
+
+    private void requestIgnoreBatteryOptimization() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            return;
+        }
+        if (kv != null && kv.decodeBool(KEY_BATTERY_PROMPTED, false)) {
+            return;
+        }
+        if (kv != null) {
+            kv.encode(KEY_BATTERY_PROMPTED, true);
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onFirePoint(FirePoint point) {
+        eventCount++;
+        appendLog("----- 事件 #" + eventCount + " @ "
+                + timeFormat.format(new Date()) + " -----\n" + point.toDisplayString());
+        setStatus("已收到 " + eventCount + " 条火点/烟雾报警");
+    }
+
+    @Override
+    public void onOtherAlarm(int command, int length) {
+        appendLog("[其他报警] command=0x" + Integer.toHexString(command)
+                + " len=" + length + "\n");
+    }
+
+    @Override
+    public void onConnectionState(FireEyeClient.ConnectionState state, String detail) {
+        renderConnectionState(state, detail);
+    }
+
+    @Override
+    public void onLog(String tag, String message) {
+        appendLog("[" + tag + "] " + message);
+    }
+
+    private void renderConnectionState(FireEyeClient.ConnectionState state, String detail) {
+        int color;
+        int background;
+        String label;
+        switch (state) {
+            case CONNECTED:
+                label = "● 已连接";
+                color = 0xFF1B5E20;
+                background = 0xFFC8E6C9;
+                break;
+            case CONNECTING:
+                label = "● 正在连接";
+                color = 0xFF8D6E00;
+                background = 0xFFFFF9C4;
+                break;
+            case RECONNECTING:
+                label = "● 断连重连中";
+                color = 0xFFE65100;
+                background = 0xFFFFE0B2;
+                break;
+            case DISCONNECTED:
+            default:
+                label = "● 未连接";
+                color = 0xFF616161;
+                background = 0xFFE0E0E0;
+                break;
+        }
+        binding.tvConnState.setText(label);
+        binding.tvConnState.setTextColor(color);
+        binding.tvConnState.setBackgroundColor(background);
+        if (detail != null && !detail.isEmpty()) {
+            setStatus(detail);
+        }
+    }
+
+    private void setStatus(String text) {
+        Log.i(TAG, "状态：" + text);
+    }
+
+    private void appendLog(String text) {
+        Log.i(TAG, text);
+    }
+
+    private void releaseFireEye() {
+        if (service != null) {
+            service.setUiListener(null);
+        }
+        if (bound) {
+            unbindService(serviceConnection);
+            bound = false;
+            service = null;
+        }
+        // 用户主动退出（返回键 / 划掉最近任务）时一并停止监测服务；
+        // 系统回收或配置变化不会走到 isFinishing 分支，后台监测不受影响
+        if (isFinishing()) {
+            stopService(new Intent(this, MonitorService.class));
+        }
+        binding.fpvWidget.stop();
+    }
+
+    //订阅海康视频流
+    private static final int RTSP_PORT = 554;
+    private static final String RTSP_CHANNEL = "101";
+
+    private void initVideo() {
+        String videoUrl = String.format(Locale.CHINA,
+                "rtsp://%s:%s@%s:%d/Streaming/Channels/%s",
+                DEVICE_USER, DEVICE_PASSWORD, DEVICE_IP, RTSP_PORT, RTSP_CHANNEL);
+        Log.i(TAG, "视频地址：" + videoUrl);
+        if (BuildConfig.DEBUG) {
+            videoUrl = "rtsp://192.168.144.144:8554/front";
+        }
+        binding.fpvWidget.setUrl(videoUrl);
+        binding.fpvWidget.setKeepScreenOn(true);
+        binding.fpvWidget.start();
     }
     //endregion
 }
