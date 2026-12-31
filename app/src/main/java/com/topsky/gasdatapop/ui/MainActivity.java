@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.GestureDetector;
@@ -558,6 +559,22 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements T
         selfParams.weight = 1f;
         self.setLayoutParams(selfParams);
         other.setLayoutParams(otherParams);
+    }
+    //endregion
+
+    //region 连续两次点击返回键才退出
+    private static final long EXIT_INTERVAL_MILLIS = 2000L;
+    private long lastBackPressedTime;
+
+    @Override
+    public void onBackPressed() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastBackPressedTime <= EXIT_INTERVAL_MILLIS) {
+            super.onBackPressed();
+            return;
+        }
+        lastBackPressedTime = now;
+        Toast.makeText(this, "再按一次返回键退出应用", Toast.LENGTH_SHORT).show();
     }
     //endregion
 }

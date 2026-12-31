@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">机器人负载</string>
+    <string name="app_name">火焰追踪与气体监测</string>
     <string name="set_app_float_permission_tip">请授权悬浮窗权限</string>
     <string name="device_connected">设备已连接</string>
     <string name="device_online">设备在线</string>
