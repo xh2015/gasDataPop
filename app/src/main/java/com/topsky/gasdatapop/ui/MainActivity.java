@@ -324,7 +324,7 @@ public class MainActivity extends BaseActivity<ActivityMainBinding> implements V
         refreshPopupDeviceInfo();
     });
 
-    private final byte[] cmdM80 = ModbusRtuParser.buildReadHoldingCmd(DefaultConstant.slaveAddress, 0x0000, 3);
+    private final byte[] cmdM80 = ModbusRtuParser.buildReadHoldingCmd(DefaultConstant.slaveAddressDeep, 0x0000, 3);
     private final byte[] cmdLL01 = ModbusRtuParser.buildReadHoldingCmd(DefaultConstant.slaveAddress, 0x07D0, 4);
 
     private final Runnable cmdM80Runnable = new Runnable() {
